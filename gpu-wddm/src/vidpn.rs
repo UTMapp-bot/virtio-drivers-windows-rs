@@ -1003,6 +1003,8 @@ pub struct FlipTimerContext {
     pub addrs: [AtomicU64; 16],
     //pub addrs: [(AtomicU64, AtomicPtr<Allocation>); 16],
     pub flipq: [Option<Arc<ArrayQueue<(Arc<Allocation>, u64)>>>; 16],
+    // What each scanout shows since its last flip
+    pub current: [SpinMutex<Option<Weak<Allocation>>>; 16],
     pub num_scanouts: u8,
     pub vsync_enabled: AtomicBool,
     pub vsync_timestamp: AtomicI64,
@@ -1014,6 +1016,18 @@ unsafe impl Send for FlipTimerContext {}
 impl FlipTimerContext {
     fn has_scanout(&self, scanout: usize) -> bool {
         scanout < self.num_scanouts as usize
+    }
+
+    fn scanout_rect(alloc: &Allocation) -> Option<gpu::Rect> {
+        let (width, height) = match alloc.resource() {
+            VirtioResource::_3D { width, height, .. } => (*width, *height),
+            VirtioResource::Blob { layout, .. } => {
+                let layout = (*layout)?;
+                (layout.info.width, layout.info.height)
+            },
+        };
+
+        Some(gpu::Rect { x: 0, y: 0, width, height })
     }
 
     fn flip(&self) {
@@ -1028,11 +1042,32 @@ impl FlipTimerContext {
             let Some((alloc, addr)) = q.pop() else {
                 if !self.chan.flips_pending(i as _) {
                     scanouts[i] = Some(PHYSICAL_ADDRESS { QuadPart: self.addrs[i].load(Ordering::Acquire) as _ });
+
+                    // Hosts which only redraw on flush (e.g. SPICE) would never show
+                    // presents that blit into the current scanout instead of flipping
+                    let current = self.current[i].lock().as_ref().and_then(Weak::upgrade);
+                    if let Some(alloc) = current.filter(|alloc| alloc.take_written()) {
+                        let sent = match (alloc.id(), Self::scanout_rect(&alloc)) {
+                            (Some(res_id), Some(rect)) => self.chan.resource_flush(res_id, rect).inspect_err(|e|
+                                error!("{}: failed to flush resource: {:?}", function!(), e)
+                            ).is_ok(),
+                            _ => false,
+                        };
+                        if sent {
+                            scanout_sent = true;
+                        } else {
+                            // Try again on the next tick rather than lose the write
+                            alloc.mark_written();
+                        }
+                    }
                 }
                 continue;
             };
 
             self.addrs[i].store(addr, Ordering::Release);
+            // The flip shows whatever was written to it so far
+            alloc.take_written();
+            self.current[i].lock().replace(Arc::downgrade(&alloc));
 
             trace!("{}: alloc id {:?}: strong: {}, weak: {}", function!(), alloc.id(), Arc::strong_count(&alloc), Arc::weak_count(&alloc));
             trace!("{}: scanout {}: vsync {:x} for alloc {:?}", function!(), i, addr, alloc.id());

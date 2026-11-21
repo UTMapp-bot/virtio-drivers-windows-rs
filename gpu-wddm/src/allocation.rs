@@ -585,6 +585,7 @@ impl fmt::Debug for DeviceSpecificAllocation {
 
 const ALLOCATION_FLAG_CREATED: u32 = 1u32 << 0;
 const ALLOCATION_FLAG_MAPPED:  u32 = 1u32 << 1;
+const ALLOCATION_FLAG_WRITTEN: u32 = 1u32 << 2;
 
 #[repr(C)]
 #[derive(Tagged, Debug)]
@@ -646,6 +647,15 @@ impl Allocation {
 
     pub fn is_mapped(&self) -> bool {
         (self.flags.load(Ordering::SeqCst) & ALLOCATION_FLAG_MAPPED) != 0
+    }
+
+    // A command which used this allocation was completed by the host
+    pub fn mark_written(&self) {
+        self.flags.fetch_or(ALLOCATION_FLAG_WRITTEN, Ordering::SeqCst);
+    }
+
+    pub fn take_written(&self) -> bool {
+        (self.flags.fetch_and(!ALLOCATION_FLAG_WRITTEN, Ordering::SeqCst) & ALLOCATION_FLAG_WRITTEN) != 0
     }
 
     pub fn is_3d(&self) -> bool {

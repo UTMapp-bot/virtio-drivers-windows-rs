@@ -244,6 +244,7 @@ impl Drop for AllocationsBatch {
 
             if let Some(alloc) = alloc.alloc.upgrade() {
                 trace!("{}: marking {:?} free", function!(), alloc);
+                alloc.mark_written();
                 alloc.mark_free();
                 //if true {
                 //    alloc.debug_print_attached_pages(device.dxgk_interface());
@@ -1963,7 +1964,7 @@ impl GpuChannel {
         Ok(())
     }
 
-    /*
+    // A flush which is not a flip: nothing waits for it
     pub fn resource_flush(&self, id: NonZero<u32>, rect: gpu::Rect) -> Result<(), NtStatus> {
         let cmd = gpu::ResourceFlush {
             header: self.new_header(gpu::Command::RESOURCE_FLUSH, false, None, None),
@@ -1975,7 +1976,6 @@ impl GpuChannel {
 
         Ok(())
     }
-    */
 
     pub fn resource_flush_and_vsync(&self, id: NonZero<u32>, rect: gpu::Rect, scanout_id: u32, addr: u64) -> Result<(), NtStatus> {
         let cmd = gpu::ResourceFlush {

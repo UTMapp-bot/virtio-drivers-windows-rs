@@ -1544,6 +1544,7 @@ impl Adapter {
             addrs,
             num_scanouts,
             flipq,
+            current: [const { wdk::spin::SpinMutex::new(None) }; 16],
             vsync_enabled,
             vsync_timestamp: AtomicI64::new(0),
             chan,
