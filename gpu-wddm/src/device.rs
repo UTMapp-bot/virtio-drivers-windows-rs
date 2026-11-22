@@ -821,15 +821,17 @@ impl Device {
 
             debug!("{}: allocation handle in: {:X?}", function!(), alloc_info.hAllocation);
 
+            // Every resource and heap of a D3D12 application without a kernel allocation of its
+            // own is a blob without memory: this is a hot path
             let blob = alloc.is_blob();
             if blob {
-                warn!("{}: allocation handle in: {:X?}, alloc: {:?}", function!(), alloc_info.hAllocation, alloc);
+                debug!("{}: allocation handle in: {:X?}, alloc: {:?}", function!(), alloc_info.hAllocation, alloc);
             }
 
             let device_specific = alloc.attach_to_device(self.clone(), true)?;
 
             if blob {
-                warn!("{}: dev alloc: {:X}", function!(), Arc::as_ptr(&device_specific) as usize);
+                debug!("{}: dev alloc: {:X}", function!(), Arc::as_ptr(&device_specific) as usize);
             }
 
             alloc_info.hDeviceSpecificAllocation = TaggedExt::into_arc_handle(device_specific);

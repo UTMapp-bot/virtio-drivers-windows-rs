@@ -2734,7 +2734,8 @@ impl Adapter {
 
                 alloc_info.PreferredSegment.set_SegmentId0(MemorySegment::BlobHost3D as _);
                 alloc_info.PreferredSegment.set_Direction0(false); // Allocate from start
-                alloc_info.Size = alloc_blob.size;
+                // One without memory takes a page of the segment, whatever size it names
+                alloc_info.Size = if allocation.has_host_resource() { alloc_blob.size } else { PAGE_SIZE as _ };
                 alloc_info.FlagsWddm2_mut().set_CpuVisible(false);
                 alloc_info.FlagsWddm2_mut().set_AccessedPhysically(true);
                 *alloc_info.SupportedReadSegmentSet_mut() = MemorySegment::BlobHost3D.mask();
@@ -2826,6 +2827,10 @@ impl Adapter {
             // No need to destroy resources which were never created
             return;
         };
+
+        if !alloc.has_host_resource() {
+            return;
+        }
 
         //warn!("Destroying allocation: {:?}", alloc);
 

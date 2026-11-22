@@ -480,6 +480,21 @@ impl DeviceSpecificAllocation {
         // There's no race here because this function call is protected with a mutex
         // So only the first ever attached device will be used to create the blob
 
+        if !alloc.has_host_resource() {
+            // Nothing of it exists on the host, so there is nothing to create or to attach.
+            return Ok(Self {
+                tag: VIRTIO_GPU_DEVICE_SPECIFIC_ALLOCATION_TAG,
+                device: Arc::downgrade(device),
+                alloc: Arc::downgrade(alloc),
+                owned: if owned {
+                    Some(alloc.clone())
+                } else {
+                    None
+                },
+                virgl: AtomicBool::new(false),
+            });
+        }
+
         if (alloc.flags.fetch_or(ALLOCATION_FLAG_CREATED, Ordering::SeqCst) & ALLOCATION_FLAG_CREATED) == 0 {
             match alloc.resource {
                 VirtioResource::_3D {..} => warn!("{}: 3d resources should have been created by now", function!()),
@@ -555,6 +570,10 @@ impl Drop for DeviceSpecificAllocation {
             error!("{}: device no longer exists", function!());
             return;
         };
+
+        if !alloc.has_host_resource() {
+            return;
+        }
 
         let context_id = device.context().and_then(|id| Some(id.get())).unwrap_or(0);
         let has_virgl = self.virgl.load(Ordering::SeqCst);
@@ -670,6 +689,17 @@ impl Allocation {
         match &self.resource {
             VirtioResource::_3D { flags, .. } => flags.contains(VirglFlags::MAP_COHERENT),
             VirtioResource::Blob { flags, .. } => flags.contains(BlobFlag::MAPPABLE),
+        }
+    }
+
+    /// False for a blob allocation without memory (`BlobMem` empty): it exists for dxgkrnl
+    /// only. A user-mode driver creates one for an object which has to be an allocation
+    /// to the D3D runtime (its residency calls take allocation handles) but is not one which
+    /// this driver would ever read, write, map or present.
+    pub fn has_host_resource(&self) -> bool {
+        match self.resource {
+            VirtioResource::_3D { .. } => true,
+            VirtioResource::Blob { mem, .. } => !mem.is_empty(),
         }
     }
 
