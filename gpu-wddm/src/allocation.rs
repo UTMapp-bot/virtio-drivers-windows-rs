@@ -534,6 +534,12 @@ impl DeviceSpecificAllocation {
         let alloc = self.alloc.upgrade().expect("checked by caller already");
         let device = self.device.upgrade().expect("device should still exist");
 
+        if !alloc.has_host_resource() {
+            // A present from or to it: the host has nothing with this id. Of what DxgkDdiPresent
+            // may return, "an invalid handle in the command buffer" is what this is.
+            return Err(NtStatus(STATUS::INVALID_HANDLE));
+        }
+
         if matches!(device.capset(), Some(CapsetId::Virgl) | Some(CapsetId::Virgl2)) {
             /* Already attached, nothing to do */
         } else if self.virgl.swap(true, Ordering::SeqCst) {

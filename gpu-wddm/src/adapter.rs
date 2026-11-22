@@ -2717,6 +2717,13 @@ impl Adapter {
                     Err(NtStatus(STATUS::NO_MEMORY))?;
                 }
 
+                if { alloc_blob.mem }.is_empty() && ({ alloc_blob.flags } != BlobFlag::NONE || alloc_blob.info.is_valid()) {
+                    // Nothing of it will exist on the host: it can not be mapped, shared with
+                    // the host's other contexts or shown.
+                    error!("{}: blob {} without memory has flags or a format", function!(), { alloc_blob.id });
+                    Err(NtStatus(STATUS::INVALID_PARAMETER))?;
+                }
+
                 let resource_id = chan.next_resource_id().ok_or(STATUS::NO_MEMORY)?;
 
                 let layout = if alloc_blob.info.is_valid() {
