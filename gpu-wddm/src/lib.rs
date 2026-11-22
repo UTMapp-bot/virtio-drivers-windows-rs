@@ -57,6 +57,7 @@ mod command;
 mod virgl;
 mod vidpn;
 mod process;
+mod pnp_fixup;
 
 // TODO: update tag to invalid for all tagged structs on drop
 pub const VIRTIO_GPU_INVALID_TAG: u64 = 0xDEAD_DEAD_DEAD_DEAD;
@@ -307,6 +308,7 @@ pub unsafe extern "C" fn driver_entry(
 
 unsafe extern "C" fn unload() {
     warn!("unloading VirtIO GPU driver");
+    pnp_fixup::remove();
     logger::deinit();
 }
 
@@ -323,6 +325,9 @@ unsafe extern "C" fn add_device(device: *mut DEVICE_OBJECT, adapter: *mut HANDLE
 
     unsafe { *adapter = TaggedExt::into_handle(gpu); }
 
+    // dxgkrnl looks for the POST device right after this returns.
+    unsafe { pnp_fixup::install(device.cast()); }
+
     STATUS::SUCCESS.to_u32()
 }
 
@@ -334,6 +339,8 @@ unsafe extern "C" fn remove_device(adapter: HANDLE) -> NTSTATUS {
         return STATUS::INVALID_PARAMETER.to_u32();
     }
 
+    pnp_fixup::remove();
+
     unsafe { drop(Box::from_raw(adapter as *mut Adapter)); }
 
     STATUS::SUCCESS.to_u32()
@@ -341,6 +348,8 @@ unsafe extern "C" fn remove_device(adapter: HANDLE) -> NTSTATUS {
 
 unsafe extern "C" fn start_device(adapter: HANDLE, start_info: *mut DXGK_START_INFO, interface: *mut DXGKRNL_INTERFACE, num_outputs: *mut ULONG, num_children: *mut ULONG) -> NTSTATUS {
     info!("{}", function!());
+
+    pnp_fixup::remove();
 
     let gpu = check_handle!(adapter: Adapter);
     let interface = *check_arg!(interface);

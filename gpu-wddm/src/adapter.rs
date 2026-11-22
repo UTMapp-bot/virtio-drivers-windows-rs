@@ -1559,6 +1559,16 @@ impl Adapter {
 
         if is_vga {
             state.system_display_info = Some(state.queue_handler.dxgk_interface().acquire_post_display_ownership()?);
+        } else if crate::pnp_fixup::added_boot_framebuffer() {
+            // The POST device through the boot framebuffer added to its boot configuration;
+            // without the information, releasing the display to Basic Display has nothing to
+            // hand over.
+            // A Width of 0: dxgkrnl does not take the adapter for the POST device after all
+            match state.queue_handler.dxgk_interface().acquire_post_display_ownership() {
+                Ok(info) if info.Width != 0 => state.system_display_info = Some(info),
+                Ok(_) => warn!("{}: no POST display information", function!()),
+                Err(e) => warn!("{}: no POST display ownership: {:?}", function!(), e),
+            }
         }
 
         //Err(NtStatus(STATUS::UNSUCCESSFUL))
@@ -1639,7 +1649,9 @@ impl Adapter {
 
                 driver_caps.GpuEngineTopology.NbAsymetricProcessingNodes = Engine::TOTAL_COUNT;
                 driver_caps.SupportSmoothRotation = false as _;
-                driver_caps.SupportNonVGA = state.is_vga as _;
+                // Required with DxgkDdiStopDeviceAndReleasePostDisplayOwnership, which a POST
+                // device without a VGA class code gets too
+                driver_caps.SupportNonVGA = (state.is_vga || state.system_display_info.is_some()) as _;
 
                 driver_caps.MaxPointerWidth = 64;
                 driver_caps.MaxPointerHeight = 64;
@@ -2095,7 +2107,10 @@ impl Adapter {
     pub fn stop_and_release(&mut self) -> Result<DXGK_DISPLAY_INFORMATION, NtStatus> {
         trace!("{}", function!());
         let state = check_state!(self)?;
-        let info = state.system_display_info.unwrap();
+        let info = state.system_display_info.ok_or_else(|| {
+            error!("{}: the adapter has no POST display to release", function!());
+            NtStatus(STATUS::NOT_SUPPORTED)
+        })?;
 
         self.stop()?;
 
