@@ -253,6 +253,11 @@ impl Device {
     }
 
     pub fn query_layout(self: &Device, device_specific: &Arc<DeviceSpecificAllocation>) -> Result<VirglResourceLayout, NtStatus> {
+        if !self.chan.virgl_resource_layout() {
+            // As for a device without a context: the caller goes on without a layout.
+            return Err(NtStatus(STATUS::REINITIALIZATION_NEEDED));
+        }
+
         let ctx_id = self.context_internal(true).ok_or(STATUS::REINITIALIZATION_NEEDED)?.0;
         device_specific.ensure_virgl_attached()?;
 

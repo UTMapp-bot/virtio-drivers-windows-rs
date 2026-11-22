@@ -1371,6 +1371,9 @@ struct GpuData {
     irq_status: AtomicU32,
     fence: FenceTracker,
 
+    /// VIRGL_CAP_V2_RESOURCE_LAYOUT of the host's virgl capset.
+    virgl_resource_layout: AtomicBool,
+
     // TODO: FAST_MUTEX
     fence_submissions: SpinMutex<SmallVec<[FenceSubmission; 16]>>,
 
@@ -1390,6 +1393,7 @@ impl GpuData {
             context_id: SimpleIdAllocator::new(1),
             offset_allocator: SpinMutex::new(offset_allocator::Allocator::with_max_allocs(shmem_pages, 1024 * 1024)),
             fence: FenceTracker::new(),
+            virgl_resource_layout: AtomicBool::new(false),
             irq_status: AtomicU32::new(0),
             engines <- init_array_from_fn(|_| EngineState {
                 last_submitted_fence: AtomicU32::new(0),
@@ -1728,6 +1732,26 @@ impl GpuChannel {
         debug!("supported capsets: {:?}", mask);
 
         Ok((mask, infos))
+    }
+
+    /// `capability_bits_v2` of `struct virgl_caps_v2` (virglrenderer's virgl_hw.h).
+    const VIRGL_CAPS_V2_CAPABILITY_BITS_V2_OFFSET: usize = 688;
+    const VIRGL_CAP_V2_RESOURCE_LAYOUT: u32 = 1 << 18;
+
+    /// Reads from the virgl capset what the driver itself asks of the host's virgl.
+    pub fn read_virgl_caps(&self, caps: &[u8]) {
+        let bits = caps
+            .get(Self::VIRGL_CAPS_V2_CAPABILITY_BITS_V2_OFFSET..Self::VIRGL_CAPS_V2_CAPABILITY_BITS_V2_OFFSET + 4)
+            .map_or(0, |b| u32::from_le_bytes(b.try_into().unwrap()));
+        self.data.virgl_resource_layout.store(bits & Self::VIRGL_CAP_V2_RESOURCE_LAYOUT != 0, Ordering::Release);
+        debug!("{}: virgl capability_bits_v2 {:#x}", function!(), bits);
+    }
+
+    /// Whether the host's virgl takes GET_PIPE_RESOURCE_LAYOUT. One which does not (it has
+    /// no GBM, as on macOS) fails the command, and a failed command leaves the virgl context
+    /// in an error state in which it drops everything that follows.
+    pub fn virgl_resource_layout(&self) -> bool {
+        self.data.virgl_resource_layout.load(Ordering::Acquire)
     }
 
     pub fn get_capset(&self, id: CapsetId, info: &CapsetInfo) -> Result<Box<[u8]>, NtStatus> {

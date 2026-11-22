@@ -1485,6 +1485,10 @@ impl Adapter {
             };
         }
 
+        if let (_, Some(caps)) = &state.capset_info[CapsetId::Virgl2 as usize] {
+            chan.read_virgl_caps(caps);
+        }
+
         let display_modes = chan.get_display_info()?;
 
         let mut flipq = [const { None }; 16];
