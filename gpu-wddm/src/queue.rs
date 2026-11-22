@@ -1611,6 +1611,12 @@ impl GpuChannel {
         self.data.resource_id.next().map(NonZero::new).flatten()
     }
 
+    /// For an id which never became a resource of the host: those come back with the answer
+    /// to RESOURCE_UNREF.
+    pub fn free_resource_id(&self, id: NonZero<u32>) {
+        self.data.resource_id.free(id.get());
+    }
+
     fn next_context_id(&self) -> Option<NonZero<u32>> {
         self.data.context_id.next().map(NonZero::new).flatten()
     }
