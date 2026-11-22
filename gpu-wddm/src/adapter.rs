@@ -3306,14 +3306,18 @@ impl Adapter {
                     debug!("{}: creating new source modeset", function!());
                     let source_mode_set = vidpn.create_new_source_mode_set_autorelease(path.VidPnSourceId)?;
 
-                    for mode in output.modes.iter() {
-                        debug!("{}: creating new mode: {:?}", function!(), mode);
+                    // All A8R8G8B8 modes first: the desktop, GDI and the boot display assume it,
+                    // and with no recommended VidPN the OS takes what comes first
+                    for format in SOURCE_MODE_FORMATS {
+                        for mode in output.modes.iter() {
+                            debug!("{}: creating new mode: {:?} {:?}", function!(), mode, format);
 
-                        let mut mode_info = source_mode_set.create_new_mode_info_autorelease()?;
-                        mode_info.Type = D3DKMDT_VIDPN_SOURCE_MODE_TYPE::D3DKMDT_RMT_GRAPHICS;
-                        mode.fill_graphics_info(unsafe { &mut mode_info.Format.Graphics });
-                        debug!("{}: adding new mode", function!());
-                        source_mode_set.add_mode_autorelease(mode_info)?;
+                            let mut mode_info = source_mode_set.create_new_mode_info_autorelease()?;
+                            mode_info.Type = D3DKMDT_VIDPN_SOURCE_MODE_TYPE::D3DKMDT_RMT_GRAPHICS;
+                            mode.fill_graphics_info(unsafe { &mut mode_info.Format.Graphics }, format);
+                            debug!("{}: adding new mode", function!());
+                            source_mode_set.add_mode_autorelease(mode_info)?;
+                        }
                     }
 
                     debug!("{}: assigning new source modeset", function!());

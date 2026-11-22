@@ -950,7 +950,7 @@ pub fn check_vidpn_source_mode(source_mode: &D3DKMDT_VIDPN_SOURCE_MODE) -> Resul
         return Err(NtStatus(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_SOURCE_MODE));
     }
 
-    if graphics.PixelFormat != D3DDDIFORMAT::D3DDDIFMT_A8R8G8B8 {
+    if !SOURCE_MODE_FORMATS.contains(&graphics.PixelFormat) {
         error!("{}: invalid pixel format: {:?}", function!(), graphics.PixelFormat);
         return Err(NtStatus(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_SOURCE_MODE));
     }
@@ -959,6 +959,16 @@ pub fn check_vidpn_source_mode(source_mode: &D3DKMDT_VIDPN_SOURCE_MODE) -> Resul
 }
 
 pub const REFRESH_RATE_60HZ: (u32, u32) = (148500000, 2475000);
+
+/// Every resolution is a source mode in each of these formats. DXGI builds
+/// IDXGIOutput::GetDisplayModeList() from the source modes: A8R8G8B8 gives the list for
+/// B8G8R8A8_UNORM and its sRGB format, A8B8G8R8 the one for R8G8B8A8_UNORM and its sRGB format.
+/// An application which asks for the format of its back buffer gets an empty list without the
+/// second one.
+pub const SOURCE_MODE_FORMATS: [D3DDDIFORMAT; 2] = [
+    D3DDDIFORMAT::D3DDDIFMT_A8R8G8B8,
+    D3DDDIFORMAT::D3DDDIFMT_A8B8G8R8,
+];
 
 #[derive(Debug, Clone, Copy)]
 pub struct MonitorMode {
@@ -986,12 +996,12 @@ impl MonitorMode {
         info.__bindgen_anon_1.ScanLineOrdering = D3DDDI_VIDEO_SIGNAL_SCANLINE_ORDERING::D3DDDI_VSSLO_PROGRESSIVE;
     }
 
-    pub fn fill_graphics_info(&self, info: &mut D3DKMDT_GRAPHICS_RENDERING_FORMAT) {
+    pub fn fill_graphics_info(&self, info: &mut D3DKMDT_GRAPHICS_RENDERING_FORMAT, format: D3DDDIFORMAT) {
         info.PrimSurfSize.cx = self.width;
         info.PrimSurfSize.cy = self.height;
         info.VisibleRegionSize = info.PrimSurfSize;
         info.Stride = self.width * 4;
-        info.PixelFormat = D3DDDIFORMAT::D3DDDIFMT_A8R8G8B8;
+        info.PixelFormat = format;
         info.ColorBasis = D3DKMDT_COLOR_BASIS::D3DKMDT_CB_SCRGB;
         info.PixelValueAccessMode = D3DKMDT_PIXEL_VALUE_ACCESS_MODE::D3DKMDT_PVAM_DIRECT;
     }
