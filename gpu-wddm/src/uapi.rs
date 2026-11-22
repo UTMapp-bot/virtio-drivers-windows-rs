@@ -270,6 +270,7 @@ pub enum CapsetId {
     Venus       = 4,
     CrossDomain = 5,
     Drm         = 6,
+    Neptune     = 7,
 }
 
 impl TryFrom<u32> for CapsetId {
@@ -283,6 +284,7 @@ impl TryFrom<u32> for CapsetId {
             4 => Ok(Self::Venus),
             5 => Ok(Self::CrossDomain),
             6 => Ok(Self::Drm),
+            7 => Ok(Self::Neptune),
             _ => Err(crate::adapter::NtStatus(winresult::STATUS::INVALID_PARAMETER)),
         }
     }
@@ -298,6 +300,7 @@ bitflags! {
         const VENUS        = 1u64 << 4;
         const CROSS_DOMAIN = 1u64 << 5;
         const DRM          = 1u64 << 6;
+        const NEPTUNE      = 1u64 << 7;
     }
 }
 
@@ -310,6 +313,7 @@ impl From<CapsetId> for CapsetMask {
             CapsetId::Venus => CapsetMask::VENUS,
             CapsetId::CrossDomain => CapsetMask::CROSS_DOMAIN,
             CapsetId::Drm => CapsetMask::DRM,
+            CapsetId::Neptune => CapsetMask::NEPTUNE,
         }
     }
 }

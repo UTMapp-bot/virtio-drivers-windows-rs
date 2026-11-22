@@ -192,7 +192,7 @@ impl Device {
         let context = VirtioContext::try_new(self.chan.clone(), params.capset_id, params.debug_name())?;
         self.main_context.write().replace(context);
 
-        if matches!(params.capset_id, CapsetId::Venus | CapsetId::Drm) {
+        if matches!(params.capset_id, CapsetId::Venus | CapsetId::Drm | CapsetId::Neptune) {
             let capset_id = if supported_capsets.contains(CapsetMask::VIRGL2) {
                 CapsetId::Virgl2
             } else {
