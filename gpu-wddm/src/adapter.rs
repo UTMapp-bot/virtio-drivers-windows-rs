@@ -3184,7 +3184,9 @@ impl Adapter {
             //);
 
             if let Some((dropped_addr, dropped_alloc)) = state.outputs[scanout as usize].as_ref().unwrap().flipq.force_push((alloc.clone(), addr)) {
-                warn!("{}: dropped scanout: {:?}", function!(), dropped_alloc);
+                // An immediate flip which the next one overtook before the display took it:
+                // thousands per second from an application which presents without vsync.
+                trace!("{}: dropped scanout: {:?}", function!(), dropped_alloc);
             }
         }
 
