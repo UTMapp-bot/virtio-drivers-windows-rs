@@ -1643,9 +1643,14 @@ impl Adapter {
 
                 driver_caps.MemoryManagementCaps.PagingNode = Engine::Paging.into();
 
-                // TODO: I don't think we can realistically support this
-                // It's the same story as with preemption all over again
-                driver_caps.SupportPerEngineTDR = false as _;
+                // We cannot reset one engine (it's the same story as with preemption
+                // all over again), so ResetEngine/ResetHwEngine fail and dxgkrnl falls
+                // back to ResetFromTimeout. What this buys is QueryEngineStatus: dxgkrnl
+                // only asks it, instead of declaring a hang after TdrDelay, when the
+                // driver reports per-engine TDR and all pending work is on contexts or
+                // hardware queues created with DisableGpuTimeout. The host decides how
+                // long a command takes, so UMDs need that for anything it may hold.
+                driver_caps.SupportPerEngineTDR = true as _;
                 driver_caps.SupportDirectFlip = true as _;
                 driver_caps.SchedulingCaps.set_MultiEngineAware(true);
                 driver_caps.SchedulingCaps.set_PreemptionAware(true);
