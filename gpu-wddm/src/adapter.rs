@@ -3319,6 +3319,20 @@ impl Adapter {
 
             let output = state.outputs[path.VidPnTargetId as usize].as_ref().ok_or(STATUS::GRAPHICS_INVALID_VIDEO_PRESENT_TARGET)?;
 
+            // What is pinned on the other end of the path constrains the modes enumerated for this end:
+            // the path's only scaling is identity, so a source mode goes with the target modes of its size
+            // and the other way round
+            let pinned_target_size = {
+                let target_mode_set = vidpn.acquire_target_mode_set_autorelease(path.VidPnTargetId)?;
+                let pinned = target_mode_set.acquire_pinned_mode_info_autorelease()?;
+                pinned.map(|m| (m.VideoSignalInfo.ActiveSize.cx, m.VideoSignalInfo.ActiveSize.cy))
+            };
+            let pinned_source_size = {
+                let source_mode_set = vidpn.acquire_source_mode_set_autorelease(path.VidPnSourceId)?;
+                let pinned = source_mode_set.acquire_pinned_mode_info_autorelease()?;
+                pinned.map(|m| unsafe { (m.Format.Graphics.PrimSurfSize.cx, m.Format.Graphics.PrimSurfSize.cy) })
+            };
+
             if (enum_cofunc_modality.EnumPivotType != D3DKMDT_ENUMCOFUNCMODALITY_PIVOT_TYPE::D3DKMDT_EPT_VIDPNSOURCE) || (enum_cofunc_modality.EnumPivot.VidPnSourceId != path.VidPnSourceId) {
                 let source_mode_set = vidpn.acquire_source_mode_set_autorelease(path.VidPnSourceId).inspect_err(|e|
                     error!("{}: failed to acquire source mode set for source {}: {:?}", function!(), path.VidPnSourceId, e)
@@ -3340,7 +3354,7 @@ impl Adapter {
                     // All A8R8G8B8 modes first: the desktop, GDI and the boot display assume it,
                     // and with no recommended VidPN the OS takes what comes first
                     for format in SOURCE_MODE_FORMATS {
-                        for mode in output.modes.iter() {
+                        for mode in output.modes.iter().filter(|m| pinned_target_size.is_none_or(|s| s == (m.width, m.height))) {
                             debug!("{}: creating new mode: {:?} {:?}", function!(), mode, format);
 
                             let mut mode_info = source_mode_set.create_new_mode_info_autorelease()?;
@@ -3375,7 +3389,7 @@ impl Adapter {
 
                     let target_mode_set = vidpn.create_new_target_mode_set_autorelease(path.VidPnTargetId)?;
 
-                    for (i, mode) in output.modes.iter().enumerate() {
+                    for (i, mode) in output.modes.iter().enumerate().filter(|(_, m)| pinned_source_size.is_none_or(|s| s == (m.width, m.height))) {
                         let mut mode_info = target_mode_set.create_new_mode_info_autorelease()?;
 
                         mode.fill_video_signal_info(&mut mode_info.VideoSignalInfo);
