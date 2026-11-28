@@ -37,8 +37,5 @@ itertools.workspace = true
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 uart_16550.workspace = true
 
-[target.'cfg(target_arch = "aarch64")'.dependencies]
-arm-pl011-uart.workspace = true
-
 [build-dependencies]
 chrono.workspace = true

@@ -35,28 +35,32 @@ mod x86_64 {
 #[cfg(target_arch = "x86_64")]
 use x86_64::SerialPort;
 
+// No port I/O on aarch64, and no UART the driver may map: the log goes to the
+// kernel debugger instead
 #[cfg(target_arch = "aarch64")]
 mod aarch64 {
-    use core::{
-        fmt::{Write, Error},
-        ptr::NonNull,
-    };
-    use arm_pl011_uart::{PL011Registers, Uart, UniqueMmioPointer};
+    use core::fmt::{Write, Error};
 
-    const PL011_BASE_ADDRESS: *mut PL011Registers = 0x900_0000 as _;
-
-    #[repr(transparent)]
-    pub struct SerialPort(Uart<'static>);
+    pub struct SerialPort;
 
     impl SerialPort {
         pub fn new() -> Self {
-            Self(Uart::new(unsafe { UniqueMmioPointer::new(NonNull::new(PL011_BASE_ADDRESS).unwrap()) }))
+            Self
         }
     }
 
     impl Write for SerialPort {
-        fn write_str(&mut self, v: &str) -> Result<(), Error> {
-            self.0.write_str(v)
+        fn write_str(&mut self, s: &str) -> Result<(), Error> {
+            use wdk::wdm::{DbgPrintEx, DPFLTR_ERROR_LEVEL, _DPFLTR_TYPE};
+
+            // DbgPrintEx truncates at 512 bytes
+            for chunk in s.as_bytes().chunks(256) {
+                unsafe {
+                    DbgPrintEx(_DPFLTR_TYPE::DPFLTR_IHVVIDEO_ID.0 as _, DPFLTR_ERROR_LEVEL, c"%.*s".as_ptr() as _, chunk.len() as i32, chunk.as_ptr());
+                }
+            }
+
+            Ok(())
         }
     }
 }
@@ -216,6 +220,14 @@ pub unsafe fn force_flush() {
 
 impl Logger {
     fn try_flush(&self, entry: Option<LogEntry>) {
+        // DbgPrintEx is for IRQL <= DIRQL: above it the debugger's IPIs can
+        // deadlock, and that is where a bugcheck calls into the driver. What
+        // is logged up there stays queued for the next call below.
+        #[cfg(target_arch = "aarch64")]
+        if wdk::wdm::ke_get_current_irql() > wdk::wdm::DISPATCH_LEVEL {
+            return;
+        }
+
         let mut uart = if wdk::wdm::ke_get_current_irql() <= wdk::wdm::DISPATCH_LEVEL && let Some(entry) = entry {
             self.uart.lock()
         } else if let Some(uart) = self.uart.try_lock_timeout(10_000) {
