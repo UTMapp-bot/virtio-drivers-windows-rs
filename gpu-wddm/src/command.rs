@@ -64,10 +64,13 @@ pub struct CommandDmaPrivate {
     pub tag: u64,
     pub commands: SmallVec<[Command; 3]>,
     pub allocations: SmallVec<[Arc<DeviceSpecificAllocation>; 2]>,
+    /// Bit i: the command writes allocations[i] (DXGK_ALLOCATIONLIST.WriteOperation); from the 65th on every one
+    /// counts as written
+    pub written: u64,
 }
 
 // Max available space is 128 right now
-const _: () = assert!(size_of::<CommandDmaPrivate>() == 112);
+const _: () = assert!(size_of::<CommandDmaPrivate>() == 120);
 
 impl Default for CommandDmaPrivate {
     fn default() -> Self {
@@ -76,6 +79,7 @@ impl Default for CommandDmaPrivate {
             tag: crate::VIRTIO_GPU_INVALID_TAG,
             commands: SmallVec::new(),
             allocations: SmallVec::new(),
+            written: 0,
         }
     }
 }
@@ -86,6 +90,7 @@ impl CommandDmaPrivate {
             tag: VIRTIO_GPU_COMMAND_DMA_PRIVATE_TAG,
             commands: SmallVec::new(),
             allocations: SmallVec::new(),
+            written: 0,
         }
     }
 
@@ -97,7 +102,11 @@ impl CommandDmaPrivate {
     //    }
     //}
 
-    pub fn attach_allocation(&mut self, alloc: Arc<DeviceSpecificAllocation>) {
+    pub fn attach_allocation(&mut self, alloc: Arc<DeviceSpecificAllocation>, written: bool) {
+        let i = self.allocations.len();
+        if written && i < 64 {
+            self.written |= 1u64 << i;
+        }
         self.allocations.push(alloc);
     }
 }

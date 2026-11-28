@@ -2280,9 +2280,9 @@ impl Adapter {
             //}
         };
 
-        let (commands, allocations) = if let Some(dma_priv) = <CommandDmaPrivate as TaggedExt>::from_handle_silent_mut(priv_ptr) {
-            let CommandDmaPrivate {commands, allocations, ..} = core::mem::take(dma_priv);
-            (commands, allocations)
+        let (commands, allocations, written) = if let Some(dma_priv) = <CommandDmaPrivate as TaggedExt>::from_handle_silent_mut(priv_ptr) {
+            let CommandDmaPrivate {commands, allocations, written, ..} = core::mem::take(dma_priv);
+            (commands, allocations, written)
         } else {
             if !submit_command.Flags.Paging() {
                 error!("{}: invalid dma private data for submit {:?}", function!(), submit_command);
@@ -2314,14 +2314,14 @@ impl Adapter {
             //}
 
             let alloc_batch = if allocations.len() > 0 {
-                Some(AllocationsBatch::new(allocations))
+                Some(AllocationsBatch::new(allocations, written))
             } else {
                 None
             };
 
             chan.submit_command(engine, fence, &cmd, alloc_batch)?;
         } else {
-            chan.submit_command_batch(engine, fence, &commands, AllocationsBatch::new(allocations))?;
+            chan.submit_command_batch(engine, fence, &commands, AllocationsBatch::new(allocations, written))?;
         }
 
         Ok(())
@@ -2358,9 +2358,9 @@ impl Adapter {
             debug!("{}: engine {:?} max simultaneously running commands: {}", function!(), engine, simultaneously_running_commands);
         }
 
-        let (commands, allocations) = if let Some(dma_priv) = <CommandDmaPrivate as TaggedExt>::from_handle_silent_mut(submit_command.pDmaBufferPrivateData) {
-            let CommandDmaPrivate {commands, allocations, ..} = core::mem::take(dma_priv);
-            (commands, allocations)
+        let (commands, allocations, written) = if let Some(dma_priv) = <CommandDmaPrivate as TaggedExt>::from_handle_silent_mut(submit_command.pDmaBufferPrivateData) {
+            let CommandDmaPrivate {commands, allocations, written, ..} = core::mem::take(dma_priv);
+            (commands, allocations, written)
         } else if let Some(submit_usermode) = <SubmitCommand as TaggedExt>::from_handle_silent(submit_command.pDmaBufferPrivateData) {
             let priv_size = submit_command.DmaBufferUmdPrivateDataSize as usize;
 
@@ -2468,14 +2468,14 @@ impl Adapter {
             //}
 
             let alloc_batch = if allocations.len() > 0 {
-                Some(AllocationsBatch::new(allocations))
+                Some(AllocationsBatch::new(allocations, written))
             } else {
                 None
             };
 
             chan.submit_command(engine, fence, &cmd, alloc_batch)?;
         } else {
-            chan.submit_command_batch(engine, fence, &commands, AllocationsBatch::new(allocations))?;
+            chan.submit_command_batch(engine, fence, &commands, AllocationsBatch::new(allocations, written))?;
         }
 
         Ok(())

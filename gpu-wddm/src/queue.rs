@@ -229,22 +229,27 @@ impl SyncEvent {
 }
 
 #[derive(Clone, Debug)]
-pub struct AllocationsBatch(SmallVec<[Arc<DeviceSpecificAllocation>; 2]>);
+/// The allocations of a command, and which of them it writes (CommandDmaPrivate::written)
+pub struct AllocationsBatch(SmallVec<[Arc<DeviceSpecificAllocation>; 2]>, u64);
 
 impl AllocationsBatch {
-    pub fn new(allocations: SmallVec<[Arc<DeviceSpecificAllocation>; 2]>) -> Self {
-        Self(allocations)
+    pub fn new(allocations: SmallVec<[Arc<DeviceSpecificAllocation>; 2]>, written: u64) -> Self {
+        Self(allocations, written)
     }
 }
 
 impl Drop for AllocationsBatch {
     fn drop(&mut self) {
-        for alloc in &*self.0 {
+        for (i, alloc) in self.0.iter().enumerate() {
             let device = alloc.device.upgrade().unwrap();
 
             if let Some(alloc) = alloc.alloc.upgrade() {
                 trace!("{}: marking {:?} free", function!(), alloc);
-                alloc.mark_written();
+                // Only a write makes the scanout flush it: a read (a capture copying the primary) changes
+                // nothing on screen
+                if i >= 64 || (self.1 & (1u64 << i)) != 0 {
+                    alloc.mark_written();
+                }
                 alloc.mark_free();
                 //if true {
                 //    alloc.debug_print_attached_pages(device.dxgk_interface());
@@ -301,7 +306,8 @@ enum Callback<const MAX_INLINE: usize> {
     //AsyncCallback(dyn FnOnce() -> ()),
     // Async(...),
 }
-const _: () = assert!(size_of::<Callback<128>>() == 32);
+// 40 with AllocationsBatch's write mask
+const _: () = assert!(size_of::<Callback<128>>() == 40);
 
 impl<const MAX_INLINE: usize> Callback<MAX_INLINE> {
     fn as_dma_completed(&self) -> Option<(Engine, u32)> {
