@@ -60,9 +60,9 @@ static DRIVER: AtomicPtr<DRIVER_OBJECT> = AtomicPtr::new(null_mut());
 /// Threads inside the hook; `remove` waits for them, so that unloading does not pull the code
 /// from under them.
 static INSIDE: AtomicU32 = AtomicU32::new(0);
-/// The boot framebuffer was added to our PDO's boot configuration: the adapter is the POST
-/// device without being a VGA one.
-static ADDED: AtomicBool = AtomicBool::new(false);
+/// The PDO whose boot configuration the boot framebuffer was added to: that adapter is the POST
+/// device without being a VGA one. There is one boot framebuffer, so no other adapter gets it.
+static ADDED_TO: AtomicPtr<DEVICE_OBJECT> = AtomicPtr::new(null_mut());
 /// The replaced dispatch is shared by every device of the enumerator; only this one is ours.
 static PDO: AtomicPtr<DEVICE_OBJECT> = AtomicPtr::new(null_mut());
 /// Our own query on its way down through the replaced dispatch.
@@ -152,7 +152,7 @@ fn boot_framebuffer() -> Option<(u64, u64)> {
 /// Returns `list` or its replacement with the boot framebuffer in one more full descriptor.
 /// The list belongs to the sender of the query, which frees it with ExFreePool, so it is
 /// allocated from the pool directly.
-unsafe fn with_boot_framebuffer(list: *mut CM_RESOURCE_LIST) -> *mut CM_RESOURCE_LIST {
+unsafe fn with_boot_framebuffer(device: *mut DEVICE_OBJECT, list: *mut CM_RESOURCE_LIST) -> *mut CM_RESOURCE_LIST {
     let Some((fb_start, fb_end)) = boot_framebuffer() else {
         debug!("pnp fixup: no boot framebuffer");
         return list;
@@ -206,7 +206,7 @@ unsafe fn with_boot_framebuffer(list: *mut CM_RESOURCE_LIST) -> *mut CM_RESOURCE
         (*new).Count += 1;
 
         ExFreePool(list.cast());
-        ADDED.store(true, Ordering::Release);
+        ADDED_TO.store(device, Ordering::Release);
         debug!("pnp fixup: boot framebuffer {:#x}..{:#x} added to the boot configuration", fb_start, fb_end);
         new
     }
@@ -284,7 +284,7 @@ unsafe fn dispatch_pnp_inner(device: *mut DEVICE_OBJECT, irp: *mut IRP) -> NTSTA
             return forward(device, irp);
         };
 
-        (*irp).IoStatus.Information = with_boot_framebuffer(list) as _;
+        (*irp).IoStatus.Information = with_boot_framebuffer(device, list) as _;
         *irp_status(irp) = STATUS::SUCCESS.to_u32();
         IofCompleteRequest(irp, IO_NO_INCREMENT as _);
         STATUS::SUCCESS.to_u32()
@@ -296,6 +296,13 @@ pub unsafe fn install(pdo: *mut DEVICE_OBJECT) {
     let driver = unsafe { (*pdo).DriverObject };
     let slot = pnp_slot(driver);
     let hook = dispatch_pnp as *mut ();
+
+    // Another adapter has the boot framebuffer already
+    let added_to = ADDED_TO.load(Ordering::Acquire);
+    if !added_to.is_null() && added_to != pdo {
+        debug!("pnp fixup: the boot framebuffer went to another adapter");
+        return;
+    }
 
     PDO.store(pdo, Ordering::Release);
 
@@ -341,8 +348,8 @@ pub fn remove() {
     }
 }
 
-/// Whether the boot framebuffer was added to our boot configuration, which makes the adapter
-/// the POST device although it is not a VGA one.
-pub fn added_boot_framebuffer() -> bool {
-    ADDED.load(Ordering::Acquire)
+/// Whether the boot framebuffer was added to the boot configuration of `pdo`, which makes that
+/// adapter the POST device although it is not a VGA one.
+pub fn added_boot_framebuffer(pdo: *mut DEVICE_OBJECT) -> bool {
+    !pdo.is_null() && ADDED_TO.load(Ordering::Acquire) == pdo
 }

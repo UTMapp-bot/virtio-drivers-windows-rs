@@ -1564,7 +1564,7 @@ impl Adapter {
 
         if is_vga {
             state.system_display_info = Some(state.queue_handler.dxgk_interface().acquire_post_display_ownership()?);
-        } else if crate::pnp_fixup::added_boot_framebuffer() {
+        } else if crate::pnp_fixup::added_boot_framebuffer(self.device.as_ptr().cast()) {
             // The POST device through the boot framebuffer added to its boot configuration;
             // without the information, releasing the display to Basic Display has nothing to
             // hand over.
