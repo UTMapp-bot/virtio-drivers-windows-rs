@@ -1177,6 +1177,10 @@ pub struct HwQueue {
     pub fence: D3DKMT_HANDLE,
     pub fence_cpu_va: NonNull<u64>,
     fence_signals: ReorderingQueue,
+    /// Set by DxgkDdiDestroyHwQueue. dxgkrnl unmaps fence_cpu_va when that returns, but completions still in flight
+    /// hold the queue, so they must not touch the fence afterwards. A plain spin lock: the fence is accessed at the
+    /// caller's IRQL, as before.
+    retired: mutex::SpinMutex<bool>,
 }
 
 impl HwQueue {
@@ -1188,7 +1192,14 @@ impl HwQueue {
             fence,
             fence_cpu_va,
             fence_signals: ReorderingQueue::new(0),
+            retired: mutex::SpinMutex::new(false),
         })?)
+    }
+
+    /// DxgkDdiDestroyHwQueue has zero-level synchronization: nothing orders it against the completions of work still
+    /// in flight on the queue. Called from it, before dxgkrnl's reference is dropped.
+    pub fn retire(&self) {
+        *self.retired.lock() = true;
     }
 
     pub fn submit(&self, value: u64) {
@@ -1202,8 +1213,9 @@ impl HwQueue {
         unsafe { AtomicU64::from_ptr(self.fence_cpu_va.as_ptr()) }
     }
 
-    pub fn read_progress_fence_value(&self) -> u64 {
-        self.get_fence_cpu_va().load(Ordering::SeqCst)
+    pub fn read_progress_fence_value(&self) -> Option<u64> {
+        let retired = self.retired.lock();
+        (!*retired).then(|| self.get_fence_cpu_va().load(Ordering::SeqCst))
     }
 
     pub fn signal_progress_fence_value(&self, value: u64) -> Result<(), NtStatus> {
@@ -1214,10 +1226,17 @@ impl HwQueue {
 
     pub fn signal_queued_progress_fences(&self) -> Result<(), NtStatus> {
         let (new_completion, last_completed) = if let Some((start, end)) = self.fence_signals.pop_range().map(RangeInclusive::into_inner) {
+            let retired = self.retired.lock();
+            if *retired {
+                drop(retired);
+                trace!("{}: {:?}: pop {} after the queue was destroyed", function!(), self.context.dxgk, end);
+                return self.complete_context(true, end);
+            }
             let fence_cpu_va = self.get_fence_cpu_va();
             let current = fence_cpu_va.load(Ordering::SeqCst);
             trace!("{}: {:?}: pop {} (current {})", function!(), self.context.dxgk, end, current);
             if current > end {
+                drop(retired);
                 if current == u64::MAX {
                     error!("{}: device lost", function!());
                     self.context.complete(end);
@@ -1230,6 +1249,7 @@ impl HwQueue {
             }
 
             fence_cpu_va.store(end, Ordering::SeqCst);
+            drop(retired);
             let _ = self.context.device.dxgk_interface().notify_interrupt_synchronized(Interrupt::MonitoredFenceSignaled(self.context.engine))?;
 
             (true, end)
@@ -1239,6 +1259,10 @@ impl HwQueue {
             (false, self.context.last_completed_fence())
         };
 
+        self.complete_context(new_completion, last_completed)
+    }
+
+    fn complete_context(&self, new_completion: bool, last_completed: u64) -> Result<(), NtStatus> {
         // TODO: maybe "suspend" earlier by holding off signals until resume?
         let last_submitted = self.context.last_submitted_fence();
         if last_completed == last_submitted {

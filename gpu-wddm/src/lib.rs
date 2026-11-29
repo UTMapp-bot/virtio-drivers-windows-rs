@@ -1818,7 +1818,9 @@ unsafe extern "C" fn destroy_hw_queue(hw_queue: HANDLE) -> NTSTATUS {
         return STATUS::INVALID_PARAMETER.to_u32();
     }
 
-    unsafe { drop(Arc::from_raw(hw_queue as *mut HwQueue)); }
+    let hw_queue = unsafe { Arc::from_raw(hw_queue as *mut HwQueue) };
+    hw_queue.retire();
+    drop(hw_queue);
 
     STATUS::SUCCESS.to_u32()
 }
